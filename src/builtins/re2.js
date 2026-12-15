@@ -1,18 +1,40 @@
-// L073-re2: The RE2 engine, Go's regexp syntax and leftmost-first matching, regex.match, regex.is_valid. Its row is
-// in DESIGN.md "Leaves". The seed's stub: everything it registers and exports throws this leaf's not-implemented
-// RegoError; the leaf's pull request replaces it whole.
-
-import { notImplemented } from '../core/errors.js';
+// L073-re2. L005 decides whether an error makes the call undefined or aborts the query.
 import { defineBuiltin } from '../core/registry.js';
+import { regoError, RegoError } from '../core/errors.js';
+import { typeName } from '../core/value.js';
+import { parse } from './re2/parser.js';
+import { program } from './re2/machine.js';
 
-const LEAF = 'L073-re2';
-const stub = () => notImplemented(LEAF);
-
-defineBuiltin('regex.match', { fn: stub });
-defineBuiltin('regex.is_valid', { fn: stub });
-
-// compileRegex(pattern): the compiled RE2 program of `pattern` ({exec(text, from)}), or a RegoError of Go's parse
-// message.
-export function compileRegex() {
-  return notImplemented(LEAF);
+/** exec(text, from = 0) returns null or a capture array; offsets count code points. */
+export function compileRegex(pattern) {
+  return program(parse(pattern));
 }
+
+function valid([pattern]) {
+  if (typeof pattern !== 'string') return false;
+  try {
+    parse(pattern);
+    return true;
+  } catch (error) {
+    if (error instanceof RegoError) return false;
+    throw error;
+  }
+}
+
+function match(args) {
+  for (let i = 0; i < 2; i++) {
+    if (typeof args[i] !== 'string') {
+      const detail = `operand ${i + 1} must be string but got ${typeName(args[i])}`;
+      throw regoError('eval_type_error', `regex.match: ${detail}`);
+    }
+  }
+  try {
+    return compileRegex(args[0]).test(args[1]);
+  } catch (error) {
+    if (!(error instanceof RegoError)) throw error;
+    throw regoError(error.code, `regex.match: ${error.message}`);
+  }
+}
+
+defineBuiltin('regex.match', { fn: match });
+defineBuiltin('regex.is_valid', { fn: valid });
